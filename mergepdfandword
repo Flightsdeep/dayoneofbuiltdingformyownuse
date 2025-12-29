@@ -1,0 +1,97 @@
+import streamlit as st
+from PyPDF2 import PdfMerger
+from docx import Document
+import io
+
+def merge_pdfs(ordered_files):
+    merger = PdfMerger()
+    for file in ordered_files:
+        merger.append(file)
+    
+    output = io.BytesIO()
+    merger.write(output)
+    merger.close()
+    return output.getvalue()
+
+def merge_docx(ordered_files):
+    merged_document = Document()
+    for i, file in enumerate(ordered_files):
+        sub_doc = Document(file)
+        
+        # Add a page break between documents except for the last one
+        if i != 0:
+            merged_document.add_page_break()
+            
+        for element in sub_doc.element.body:
+            merged_document.element.body.append(element)
+            
+    output = io.BytesIO()
+    merged_document.save(output)
+    return output.getvalue()
+
+st.set_page_config(page_title="Ultimate Document Merger", layout="centered")
+
+st.title("📄 Document Merger")
+st.subheader("Merge PDFs or Word Docs in your preferred order")
+
+# 1. File Uploader
+uploaded_files = st.file_uploader(
+    "Upload PDF or Word documents", 
+    type=["pdf", "docx"], 
+    accept_multiple_files=True
+)
+
+if uploaded_files:
+    st.write("---")
+    st.write("### ↕️ Set Merge Order")
+    st.info("Select the files in the order you want them to appear in the final document.")
+    
+    # Create a dictionary for easy lookup
+    file_dict = {f.name: f for f in uploaded_files}
+    
+    # 2. Reordering UI
+    # Since native drag-and-drop sorting is limited in basic Streamlit, 
+    # we use a multiselect tool as an intuitive way to define order.
+    file_names = [f.name for f in uploaded_files]
+    selection_order = st.multiselect(
+        "Define order (first selected = first page):", 
+        options=file_names, 
+        default=file_names
+    )
+
+    if st.button("🚀 Merge Documents"):
+        if not selection_order:
+            st.error("Please select at least one file.")
+        else:
+            try:
+                # Prepare the ordered list of file objects
+                ordered_file_objs = [file_dict[name] for name in selection_order]
+                
+                # Check if we are merging PDFs or DOCX (mix-and-match requires conversion)
+                file_types = {name.split('.')[-1].lower() for name in selection_order}
+                
+                if len(file_types) > 1:
+                    st.warning("⚠️ Mixing PDF and Word files directly is complex. Please merge one type at a time.")
+                else:
+                    extension = list(file_types)[0]
+                    
+                    with st.spinner(f"Merging {extension.upper()}s..."):
+                        if extension == 'pdf':
+                            result = merge_pdfs(ordered_file_objs)
+                            mime_type = "application/pdf"
+                        else:
+                            result = merge_docx(ordered_file_objs)
+                            mime_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        
+                        st.success("✅ Merging Complete!")
+                        st.download_button(
+                            label=f"📥 Download Merged {extension.upper()}",
+                            data=result,
+                            file_name=f"merged_document.{extension}",
+                            mime=mime_type
+                        )
+            except Exception as e:
+                st.error(f"An error occurred: {e}")
+
+else:
+    st.info("Please upload some files to get started.")
